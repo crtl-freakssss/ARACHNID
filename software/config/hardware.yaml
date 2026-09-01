@@ -1,0 +1,41 @@
+robot:
+  wheel_diameter_m: TBD
+  track_width_m: TBD
+  footprint_length_m: TBD
+  footprint_width_m: TBD
+
+sensors:
+  ultrasonic:
+    count: 4
+    names:
+      - us_fl
+      - us_fr
+      - us_l
+      - us_r
+    max_range_mm: TBD
+    update_hz: TBD
+
+  tof_front:
+    enabled: true
+    model: TBD
+    max_range_mm: TBD
+    update_hz: TBD
+
+  imu:
+    enabled: true
+    model: TBD
+    update_hz: TBD
+
+  encoders:
+    enabled: true
+    ticks_per_rev: TBD
+
+power:
+  battery_nominal_v: TBD
+  logic_voltage_v: TBD
+
+safety:
+  command_timeout_ms: TBD
+  max_linear_mps: TBD
+  max_angular_rads: TBD
+  minimum_obstacle_distance_mm: TBD
