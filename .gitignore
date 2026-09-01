@@ -1,0 +1,16 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# ROS2 build artifacts
+build/
+install/
+log/
+
+# IDE & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
