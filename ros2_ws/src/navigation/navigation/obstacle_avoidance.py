@@ -35,15 +35,28 @@ class ObstacleAvoidance:
 
         front_sensors = [
             ("us_fl_mm", float(range_data.get("us_fl_mm", 2000.0)) / 1000.0),
+            ("us_fc_mm", float(range_data.get("us_fc_mm", 2000.0)) / 1000.0),
             ("us_fr_mm", float(range_data.get("us_fr_mm", 2000.0)) / 1000.0),
             ("tof_front_mm", float(range_data.get("tof_front_mm", 2000.0)) / 1000.0),
         ]
 
         min_front_dist = min(d for _, d in front_sensors if d > 0.01)
 
+        left_clearance = min(
+            float(range_data.get("us_l_mm", 2000.0)) / 1000.0,
+            float(range_data.get("us_fl_mm", 2000.0)) / 1000.0
+        )
+        right_clearance = min(
+            float(range_data.get("us_r_mm", 2000.0)) / 1000.0,
+            float(range_data.get("us_fr_mm", 2000.0)) / 1000.0
+        )
+
         # Critical Safety Stop
         if min_front_dist <= self.safety_stop_m:
-            return True, 0.0, f"OBSTACLE_CRITICAL ({min_front_dist:.2f}m <= {self.safety_stop_m:.2f}m)"
+            safer_dir = "LEFT" if left_clearance > right_clearance else "RIGHT"
+            if left_clearance <= self.safety_stop_m and right_clearance <= self.safety_stop_m:
+                safer_dir = "TRAPPED"
+            return True, 0.0, f"OBSTACLE_CRITICAL ({min_front_dist:.2f}m) - SAFER: {safer_dir}"
 
         # Dynamic Slowdown
         if min_front_dist < self.slowdown_m:

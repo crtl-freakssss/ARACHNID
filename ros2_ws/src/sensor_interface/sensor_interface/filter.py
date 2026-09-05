@@ -19,7 +19,11 @@ class MedianFilter:
         self.values: deque[float] = deque(maxlen=window_size)
 
     def update(self, value: Union[int, float]) -> float:
-        self.values.append(float(value))
+        v = float(value)
+        if v > 0.0:
+            self.values.append(v)
+        if not self.values:
+            return 2000.0
         return float(np.median(self.values))
 
     def reset(self) -> None:
@@ -36,7 +40,11 @@ class MovingAverageFilter:
         self.values: deque[float] = deque(maxlen=window_size)
 
     def update(self, value: Union[int, float]) -> float:
-        self.values.append(float(value))
+        v = float(value)
+        if v > 0.0:
+            self.values.append(v)
+        if not self.values:
+            return 2000.0
         return float(np.mean(self.values))
 
     def reset(self) -> None:

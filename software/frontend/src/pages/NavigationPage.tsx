@@ -14,7 +14,7 @@ export const NavigationPage: React.FC = () => {
         <div>
           <h2 style={{ fontSize: '1.15rem', fontWeight: 800 }}>AUTONOMOUS NAVIGATION & TRAJECTORY</h2>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-            Path Planning provided by ROS2 Autonomy Engine (Person A) / Visualized here
+            Path Planning provided by Autonomy Engine / Visualized here
           </div>
         </div>
 
@@ -103,7 +103,7 @@ export const NavigationPage: React.FC = () => {
               </table>
             ) : (
               <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '3rem 0', fontSize: '0.85rem' }}>
-                No active navigation path received from ROS2 planner.
+                No active navigation path received from planner.
               </div>
             )}
           </div>

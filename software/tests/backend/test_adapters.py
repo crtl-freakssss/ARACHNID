@@ -1,7 +1,6 @@
 import pytest
 from backend.models.schemas import SensorStatus
-from backend.ros2.adapters import (
-    CommandAdapter,
+from backend.hardware.adapters import (
     ExplorationAdapter,
     MapAdapter,
     NavigationAdapter,
@@ -98,10 +97,3 @@ def test_exploration_adapter():
     assert exp_data.frontier_count == 4
     assert exp_data.current_goal is not None
     assert exp_data.current_goal.x == 2.0
-
-
-def test_command_adapter():
-    twist = CommandAdapter.to_twist_dict(0.35, -0.2)
-    assert twist["linear"]["x"] == 0.35
-    assert twist["linear"]["y"] == 0.0
-    assert twist["angular"]["z"] == -0.2

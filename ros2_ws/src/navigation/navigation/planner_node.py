@@ -68,6 +68,11 @@ class NavigationPlannerNode(Node):
         self.current_target_id: str = ""
         self.current_path: List[Dict[str, float]] = []
 
+        self.last_pose_time = time.time()
+        self.last_sensor_time = time.time()
+        self.last_pose = (0.0, 0.0, 0.0)
+        self.stuck_time_start = None
+
         # Subscribers
         self.create_subscription(String, "/frontiers", self.frontiers_callback, 10)
         self.create_subscription(String, "/robot_pose", self.pose_callback, 10)
@@ -112,6 +117,7 @@ class NavigationPlannerNode(Node):
     def range_callback(self, msg: String) -> None:
         try:
             self.latest_range = json.loads(msg.data)
+            self.last_sensor_time = time.time()
         except Exception as e:
             self.get_logger().warn(f"Failed to parse /sensors/range: {e}")
 
@@ -159,19 +165,43 @@ class NavigationPlannerNode(Node):
             float(self.latest_pose.get("yaw_rad", 0.0)),
         )
 
+        # 0. Check for stale telemetry
+        current_time = time.time()
+        if current_time - self.last_sensor_time > 0.5:
+            self.nav_status = "ERROR"
+            self.safety_status = "WARNING"
+            self.publish_stop_command(source="AUTONOMY")
+            self.publish_error(
+                component="navigation",
+                code="STALE_TELEMETRY",
+                severity="WARNING",
+                message="Sensor data is stale (>500ms)",
+            )
+            self.publish_state()
+            return
+
         # 1. Check reactive obstacle avoidance
         is_blocked = False
         speed_scale = 1.0
+        reason = "CLEAR"
         if self.latest_range is not None:
             is_blocked, speed_scale, reason = self.avoidance.evaluate(self.latest_range)
 
         if is_blocked:
-            self.nav_status = "OBSTACLE_BLOCKED"
+            if "TRAPPED" in reason:
+                self.nav_status = "ERROR"
+                self.publish_error(
+                    component="navigation",
+                    code="TRAPPED",
+                    severity="ERROR",
+                    message="Trapped on multiple sides. Manual intervention required.",
+                )
+            else:
+                self.nav_status = "OBSTACLE_BLOCKED"
             self.safety_status = "WARNING"
             self.publish_stop_command(source="AUTONOMY")
-            self.publish_path(status="OBSTACLE_BLOCKED")
+            self.publish_path(status=self.nav_status)
             self.publish_state()
-            # Invalidate current path to force replan
             self.current_path = []
             return
         else:
@@ -190,6 +220,32 @@ class NavigationPlannerNode(Node):
             speed_scale=speed_scale,
             source="AUTONOMY",
         )
+
+        # 4. Stuck Detection
+        dx = robot_pose_tuple[0] - self.last_pose[0]
+        dy = robot_pose_tuple[1] - self.last_pose[1]
+        dyaw = robot_pose_tuple[2] - self.last_pose[2]
+        dist_moved = (dx**2 + dy**2)**0.5
+        
+        if abs(cmd["linear_mps"]) > 0.1 or abs(cmd["angular_rads"]) > 0.2:
+            if dist_moved < 0.05 and abs(dyaw) < 0.1:
+                if self.stuck_time_start is None:
+                    self.stuck_time_start = current_time
+                elif current_time - self.stuck_time_start > 3.0:
+                    self.nav_status = "ERROR"
+                    self.publish_error(
+                        component="navigation",
+                        code="STUCK",
+                        severity="ERROR",
+                        message="Rover failed to move for 3 seconds despite command.",
+                    )
+                    self.publish_stop_command(source="AUTONOMY")
+                    self.current_path = []
+                    self.publish_state()
+                    return
+            else:
+                self.stuck_time_start = None
+                self.last_pose = robot_pose_tuple
 
         if goal_reached:
             self.nav_status = "TARGET_REACHED"

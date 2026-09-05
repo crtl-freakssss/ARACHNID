@@ -1,8 +1,8 @@
 import asyncio
 import pytest
 from backend.models.schemas import RoverState
-from backend.ros2.simulator.scenarios import SimulationScenario
-from backend.ros2.simulator.simulated_provider import SimulatedROS2Provider
+from backend.hardware.simulator.scenarios import SimulationScenario
+from backend.hardware.simulator.simulated_provider import SimulatedHardwareGateway
 from backend.services.rover_state import RoverStateManager
 from backend.websocket.manager import WebSocketManager
 
@@ -11,7 +11,7 @@ def test_simulated_provider_lifecycle_and_scenarios():
     async def _run():
         rover_state = RoverStateManager()
         ws_manager = WebSocketManager()
-        provider = SimulatedROS2Provider(rover_state=rover_state, websocket_manager=ws_manager)
+        provider = SimulatedHardwareGateway(rover_state=rover_state, websocket_manager=ws_manager)
 
         await provider.start()
         assert provider.is_connected()

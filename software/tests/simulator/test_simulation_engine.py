@@ -1,8 +1,8 @@
 import math
 import pytest
 from backend.models.schemas import SensorStatus
-from backend.ros2.simulator.engine import SimulationEngine
-from backend.ros2.simulator.scenarios import SimulationScenario
+from backend.hardware.simulator.engine import SimulationEngine
+from backend.hardware.simulator.scenarios import SimulationScenario
 
 
 def test_simulation_engine_kinematics():

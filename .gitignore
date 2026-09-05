@@ -5,8 +5,8 @@ __pycache__/
 venv/
 dist/
 build/
-.env
 .pytest_cache/
 coverage/
 *.log
 .DS_Store
+config.bat

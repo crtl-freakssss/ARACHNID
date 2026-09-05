@@ -65,3 +65,20 @@ class PacketBuilder:
             source=source,
             e_stop=e_stop,
         )
+
+    def build_string_packet(self, linear_mps: float, angular_rads: float) -> str:
+        """Map ROS2 velocities to exact physical ESP32 #1 string commands."""
+        if abs(linear_mps) < 0.05 and abs(angular_rads) < 0.05:
+            return "STOP\n"
+        
+        # Priority to turning if angular rate is dominant
+        if abs(angular_rads) > abs(linear_mps):
+            if angular_rads > 0:
+                return "LEFT\n"
+            else:
+                return "RIGHT\n"
+        else:
+            if linear_mps > 0:
+                return "FORWARD\n"
+            else:
+                return "BACKWARD\n"

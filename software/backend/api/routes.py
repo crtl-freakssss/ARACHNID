@@ -16,6 +16,7 @@ from backend.models.schemas import (
     ModeRequest,
     ModeResponse,
     NavigationData,
+    Point2D,
     RoverStatus,
     StopResponse,
     Telemetry,
@@ -26,13 +27,14 @@ def create_router(
     rover_state: Any,
     safety_manager: Any,
     logger: Any,
-    ros2_provider: Any,
+    hardware_gateway: Any,
+    autonomy_engine: Any = None,
 ) -> APIRouter:
     """
     Create the ARACHNID REST API router.
 
     Injected dependencies from backend.main ensure a single shared instance
-    across state, safety, logger, and ROS2 services.
+    across state, safety, logger, and hardware gateway services.
     """
     router = APIRouter(prefix="/api")
 
@@ -49,7 +51,7 @@ def create_router(
         return HealthResponse(
             status="ok",
             backend=True,
-            ros2_connected=is_connected,
+            hardware_connected=is_connected,
         )
 
     # ------------------------------------------------------------------
@@ -70,8 +72,8 @@ def create_router(
         if hasattr(rover_state, "get_telemetry"):
             telemetry = rover_state.get_telemetry()
 
-        if telemetry is None and hasattr(ros2_provider, "get_telemetry"):
-            telemetry = ros2_provider.get_telemetry()
+        if telemetry is None and hasattr(hardware_gateway, "get_telemetry"):
+            telemetry = hardware_gateway.get_telemetry()
 
         if telemetry is None:
             telemetry = Telemetry()
@@ -130,8 +132,8 @@ def create_router(
                 )
 
         command_dict = request.model_dump()
-        if hasattr(ros2_provider, "send_command"):
-            res = ros2_provider.send_command(command_dict)
+        if hasattr(hardware_gateway, "send_command"):
+            res = hardware_gateway.send_command(command_dict)
             if inspect.isawaitable(res):
                 await res
 
@@ -150,8 +152,8 @@ def create_router(
         elif hasattr(rover_state, "stop"):
             rover_state.stop()
 
-        if hasattr(ros2_provider, "stop_rover"):
-            res = ros2_provider.stop_rover()
+        if hasattr(hardware_gateway, "stop_rover"):
+            res = hardware_gateway.stop_rover()
             if inspect.isawaitable(res):
                 await res
 
@@ -170,8 +172,8 @@ def create_router(
         elif hasattr(rover_state, "emergency_stop"):
             rover_state.emergency_stop()
 
-        if hasattr(ros2_provider, "emergency_stop"):
-            res = ros2_provider.emergency_stop()
+        if hasattr(hardware_gateway, "emergency_stop"):
+            res = hardware_gateway.emergency_stop()
             if inspect.isawaitable(res):
                 await res
 
@@ -190,8 +192,8 @@ def create_router(
         elif hasattr(rover_state, "reset_emergency_stop"):
             rover_state.reset_emergency_stop()
 
-        if hasattr(ros2_provider, "reset_emergency_stop"):
-            res = ros2_provider.reset_emergency_stop()
+        if hasattr(hardware_gateway, "reset_emergency_stop"):
+            res = hardware_gateway.reset_emergency_stop()
             if inspect.isawaitable(res):
                 await res
 
@@ -203,12 +205,8 @@ def create_router(
     # ------------------------------------------------------------------
     @router.get("/map", response_model=MapData)
     async def get_map() -> Any:
-        if hasattr(ros2_provider, "get_map"):
-            res = ros2_provider.get_map()
-            if inspect.isawaitable(res):
-                res = await res
-            if res is not None:
-                return res
+        if autonomy_engine and hasattr(autonomy_engine, "mapper"):
+            return autonomy_engine.mapper.get_map_data()
         return MapData()
 
     # ------------------------------------------------------------------
@@ -216,12 +214,12 @@ def create_router(
     # ------------------------------------------------------------------
     @router.get("/navigation", response_model=NavigationData)
     async def get_navigation() -> Any:
-        if hasattr(ros2_provider, "get_navigation"):
-            res = ros2_provider.get_navigation()
-            if inspect.isawaitable(res):
-                res = await res
-            if res is not None:
-                return res
+        if autonomy_engine:
+            return NavigationData(
+                status="NAVIGATING" if autonomy_engine._current_path else "IDLE",
+                goal=autonomy_engine._current_goal,
+                path=[Point2D(x=p[0], y=p[1]) for p in autonomy_engine._current_path]
+            )
         return NavigationData()
 
     # ------------------------------------------------------------------
@@ -229,12 +227,14 @@ def create_router(
     # ------------------------------------------------------------------
     @router.get("/exploration", response_model=ExplorationData)
     async def get_exploration() -> Any:
-        if hasattr(ros2_provider, "get_exploration"):
-            res = ros2_provider.get_exploration()
-            if inspect.isawaitable(res):
-                res = await res
-            if res is not None:
-                return res
+        if autonomy_engine:
+            frontiers = autonomy_engine.explorer.find_frontiers()
+            return ExplorationData(
+                status="EXPLORING" if autonomy_engine._current_goal else "IDLE",
+                explored_percent=0.0,
+                frontier_count=len(frontiers),
+                current_goal=autonomy_engine._current_goal
+            )
         return ExplorationData()
 
     # ------------------------------------------------------------------

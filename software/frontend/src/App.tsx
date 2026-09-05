@@ -52,7 +52,7 @@ const Stat: React.FC<{ label: string; value: string; color?: string; mono?: bool
 const Header: React.FC = () => {
   const { status, connectionState } = useRover();
   const connected = connectionState === 'connected' && status.connected;
-  const battery = status.battery_percent >= 0 ? status.battery_percent : 0;
+  const batteryStr = status.battery_percent >= 0 ? `${Math.round(status.battery_percent)}%` : '--';
 
   return (
     <header style={{
@@ -83,8 +83,8 @@ const Header: React.FC = () => {
         <span style={{ color: '#1a2b5f', fontWeight: 600 }}>
           {status.mode}
         </span>
-        <span className="mono" style={{ fontWeight: 500, color: battery < 20 ? '#d62828' : '#9e9e9e' }}>
-          {Math.round(battery)}%
+        <span className="mono" style={{ fontWeight: 500, color: status.battery_percent >= 0 && status.battery_percent < 20 ? '#d62828' : '#9e9e9e' }}>
+          {batteryStr}
         </span>
       </div>
     </header>
@@ -136,20 +136,21 @@ const MissionStatus: React.FC = () => {
    ROVER STATUS BAR
    ═══════════════════════════════════════════════ */
 const RoverStatusBar: React.FC = () => {
-  const { status, mapData } = useRover();
-  const battery = status.battery_percent >= 0 ? status.battery_percent : 0;
-  const posX = mapData?.origin?.x?.toFixed(2) ?? '0.00';
-  const posY = mapData?.origin?.y?.toFixed(2) ?? '0.00';
+  const { status } = useRover();
+  const batteryStr = status.battery_percent >= 0 ? `${Math.round(status.battery_percent)}%` : '--';
+  const posX = status.pose?.x !== undefined && status.pose?.x !== null ? status.pose.x.toFixed(2) : '--';
+  const posY = status.pose?.y !== undefined && status.pose?.y !== null ? status.pose.y.toFixed(2) : '--';
+  const headingStr = status.pose?.theta !== undefined && status.pose?.theta !== null ? `${Math.round(status.pose.theta * (180 / Math.PI))}°` : '--';
 
   return (
     <section style={{
       padding: '20px 40px',
       display: 'flex', gap: 56, flexWrap: 'wrap',
     }}>
-      <Stat label="BATTERY" value={`${Math.round(battery)}%`} color={battery < 20 ? '#d62828' : '#1a1a1a'} />
-      <Stat label="POSITION" value={`${posX}, ${posY}`} />
-      <Stat label="HEADING" value="—" />
-      <Stat label="VELOCITY" value="0.00 m/s" />
+      <Stat label="BATTERY" value={batteryStr} color={status.battery_percent >= 0 && status.battery_percent < 20 ? '#d62828' : '#1a1a1a'} />
+      <Stat label="POSITION" value={posX !== '--' && posY !== '--' ? `${posX}, ${posY}` : '--'} />
+      <Stat label="HEADING" value={headingStr} />
+      <Stat label="VELOCITY" value="--" />
     </section>
   );
 };
@@ -160,9 +161,9 @@ const RoverStatusBar: React.FC = () => {
 const Sensors: React.FC = () => {
   const { telemetry } = useRover();
 
-  const fmt = (mm: number | undefined) => mm != null ? (mm / 1000).toFixed(2) : '—';
+  const fmt = (mm: number | undefined) => (mm != null && mm > 0) ? (mm / 1000).toFixed(2) : '--';
   const getColor = (mm: number | undefined) => {
-    if (mm == null) return '#bdbdbd';
+    if (mm == null || mm <= 0) return '#bdbdbd';
     if (mm < 300) return '#d62828';
     if (mm < 800) return '#d97706';
     return '#1a2b5f';
@@ -170,10 +171,11 @@ const Sensors: React.FC = () => {
 
   const sensors = [
     { id: 'US_FL', val: telemetry?.us_fl_mm },
+    { id: 'US_FC', val: telemetry?.us_fc_mm },
     { id: 'US_FR', val: telemetry?.us_fr_mm },
     { id: 'US_L', val: telemetry?.us_l_mm },
     { id: 'US_R', val: telemetry?.us_r_mm },
-    { id: 'TOF_FRONT', val: telemetry?.tof_front_mm },
+    { id: 'TOF', val: telemetry?.tof_front_mm },
   ];
 
   return (
@@ -183,24 +185,51 @@ const Sensors: React.FC = () => {
       {/* Top-down rover diagram — structured grid, no absolute positioning */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: '70px 60px 70px',
+        gridTemplateColumns: '70px 70px 70px',
         gridTemplateRows: 'auto auto auto',
         alignItems: 'center', justifyItems: 'center',
-        gap: '4px 0',
+        gap: '12px 0',
         width: 'fit-content',
+        marginTop: 10
       }}>
-        {/* Row 1: US_FL — TOF — US_FR */}
+        {/* Row 1: US_FL — US_FC — US_FR */}
         <SensorCell id="US_FL" value={fmt(sensors[0].val)} color={getColor(sensors[0].val)} />
-        <SensorCell id="TOF" value={fmt(sensors[4].val)} color={getColor(sensors[4].val)} />
-        <SensorCell id="US_FR" value={fmt(sensors[1].val)} color={getColor(sensors[1].val)} />
+        <SensorCell id="US_FC" value={fmt(sensors[1].val)} color={getColor(sensors[1].val)} />
+        <SensorCell id="US_FR" value={fmt(sensors[2].val)} color={getColor(sensors[2].val)} />
 
-        {/* Row 2: US_L — Rover body — US_R */}
-        <SensorCell id="US_L" value={fmt(sensors[2].val)} color={getColor(sensors[2].val)} />
+        {/* Row 2: US_L — empty — US_R */}
+        <SensorCell id="US_L" value={fmt(sensors[3].val)} color={getColor(sensors[3].val)} />
+        <div />
+        <SensorCell id="US_R" value={fmt(sensors[4].val)} color={getColor(sensors[4].val)} />
+
+        {/* Row 3: empty — Rover + TOF — empty */}
+        <div />
         <div style={{
           width: 36, height: 44, borderRadius: 4,
           border: '2px solid #1a2b5f',
           position: 'relative',
+          marginTop: 16
         }}>
+          {/* Elevated TOF representation above the rover box */}
+          <div style={{
+             position: 'absolute', top: -34, left: '50%', transform: 'translateX(-50%)',
+             display: 'flex', flexDirection: 'column', alignItems: 'center'
+          }}>
+             <div className="mono" style={{ fontSize: 13, fontWeight: 600, color: '#d62828', lineHeight: 1.2 }}>
+                {telemetry?.tof_distance_mm != null && telemetry.tof_distance_mm > 0 ? (telemetry.tof_distance_mm / 1000).toFixed(2) : '--'}
+             </div>
+             <div className="mono" style={{ fontSize: 10, fontWeight: 500, color: '#d62828', lineHeight: 1.2 }}>
+                {telemetry?.tof_angle_deg != null && telemetry?.tof_distance_mm != null && telemetry.tof_distance_mm > 0 ? `${telemetry.tof_angle_deg.toFixed(0)}°` : '--'}
+             </div>
+             <div style={{
+                background: '#d62828', color: '#fff', fontSize: 8, padding: '2px 4px', 
+                borderRadius: 2, fontWeight: 700, letterSpacing: '0.04em', whiteSpace: 'nowrap',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.15)'
+             }}>
+                TOF (ELEV)
+             </div>
+          </div>
+
           {/* 4 wheel nubs */}
           <div style={{ position: 'absolute', top: -3, left: 4, width: 8, height: 4, background: '#1a2b5f', borderRadius: 1 }} />
           <div style={{ position: 'absolute', top: -3, right: 4, width: 8, height: 4, background: '#1a2b5f', borderRadius: 1 }} />
@@ -208,15 +237,13 @@ const Sensors: React.FC = () => {
           <div style={{ position: 'absolute', bottom: -3, right: 4, width: 8, height: 4, background: '#1a2b5f', borderRadius: 1 }} />
           {/* Direction arrow */}
           <div style={{
-            position: 'absolute', top: 6, left: '50%', transform: 'translateX(-50%)',
+            position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)',
             width: 0, height: 0,
             borderLeft: '4px solid transparent', borderRight: '4px solid transparent',
-            borderBottom: '6px solid #d62828',
+            borderBottom: '6px solid #1a2b5f',
           }} />
         </div>
-        <SensorCell id="US_R" value={fmt(sensors[3].val)} color={getColor(sensors[3].val)} />
-
-        {/* Row 3: empty for spacing */}
+        <div />
       </div>
     </div>
   );
@@ -243,8 +270,7 @@ const Navigation: React.FC = () => {
     ? `(${navigationData.goal.x.toFixed(1)}, ${navigationData.goal.y.toFixed(1)})`
     : '—';
 
-  // Simulated progress for visual completeness
-  const progress = isNavigating ? Math.min(waypoints > 0 ? 72 : 0, 100) : 0;
+  const progress = isNavigating && waypoints > 0 ? 100 : 0;
 
   return (
     <div>

@@ -46,7 +46,7 @@ def test_full_person_a_autonomy_cycle():
     # 1. SENSOR INTERFACE
     range_packet = RangePacketValidator.build_packet(
         seq=100,
-        us_fl_mm=850.0,
+        us_fc_mm=850.0, us_fl_mm=850.0,
         us_fr_mm=860.0,
         us_l_mm=1200.0,
         us_r_mm=1180.0,

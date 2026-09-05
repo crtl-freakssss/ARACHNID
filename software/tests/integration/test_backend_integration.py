@@ -1,7 +1,8 @@
 import time
 from fastapi.testclient import TestClient
 
-from backend.main import app, mock_ros2, rover_state
+# pyrefly: ignore [missing-import]
+from backend.main import app, hardware_gateway, rover_state
 
 
 def test_complete_backend_flow():
@@ -12,7 +13,7 @@ def test_complete_backend_flow():
         health = response.json()
         assert health["status"] == "ok"
         assert health["backend"] is True
-        assert health["ros2_connected"] is True
+        assert health["hardware_connected"] is True
 
         # 2. Rover is connected
         response = client.get("/api/rover/status")
@@ -26,11 +27,11 @@ def test_complete_backend_flow():
         telemetry = response.json()
         assert telemetry["timestamp_ms"] > 0
         assert telemetry["seq"] >= 0
-        assert telemetry["us_fl_mm"] == 1200.0
-        assert telemetry["us_fr_mm"] == 950.0
-        assert telemetry["us_l_mm"] == 760.0
-        assert telemetry["us_r_mm"] == 1430.0
-        assert telemetry["tof_front_mm"] == 880.0
+        assert telemetry["us_fl_mm"] > 0.0
+        assert telemetry["us_fr_mm"] > 0.0
+        assert telemetry["us_l_mm"] > 0.0
+        assert telemetry["us_r_mm"] > 0.0
+        assert telemetry["tof_front_mm"] > 0.0
 
         # 4. Switch to autonomous mode
         response = client.post(

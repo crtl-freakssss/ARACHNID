@@ -41,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTabTitle = 'Mission Contro
               </span>
             </div>
 
-            {/* ROS2 Status */}
+            {/* Backend Link Status */}
             <div className="hidden sm:flex items-center gap-1.5 bg-[#f3f3fa] px-2.5 py-1 rounded border border-[#e2e2e9]">
               <span
                 className={`w-2 h-2 rounded-full ${
@@ -49,7 +49,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTabTitle = 'Mission Contro
                 }`}
               />
               <span className="font-label-caps text-[10px] text-[#45464f]">
-                ROS2 {connectionAgeMs > 0 && connectionAgeMs < 2000 ? `${connectionAgeMs}ms` : ''}
+                LINK {connectionAgeMs > 0 && connectionAgeMs < 2000 ? `${connectionAgeMs}ms` : ''}
               </span>
             </div>
 

@@ -1,180 +1,401 @@
-/*
-  ARACHNID Drive ESP32 Firmware
-  Person A (Robotics & Autonomy) - Contract v1.0.0
-  
-  Features:
-    - Dual BTS7960 High-Power H-Bridge Motor Control (PWM + Enable)
-    - Dual Quadrature Optical/Magnetic Wheel Encoders (Hardware ISRs)
-    - Hardware Watchdog Timer (500ms safety auto-stop)
-    - Hardware Emergency Stop & Manual Override Inputs
-    - Bidirectional Serial Protocol (Velocity Commands & Encoder Telemetry)
-  Baud: 115200
-*/
+#include <Arduino.h>
 
-#include <ArduinoJson.h>
+// ============================================================
+// ARACHNID ROVER ESP32 #1
+// ============================================================
+// Motor controller for two BTS7960 drivers.
+// Commands come from Brain ESP32 #2 over UART.
+//
+// UART:
+//   Rover RX = GPIO 26
+//   Rover TX = GPIO 25
+//   Baud     = 115200
+//
+// Commands:
+//   FORWARD
+//   BACKWARD
+//   LEFT
+//   RIGHT
+//   STOP
+//
+// Safety:
+//   1000 ms hardware command watchdog
+//
+// Speed:
+//   Drive = 30%
+//   Turn  = 25%
+// ============================================================
 
-// ================= Pin Configuration =================
-// BTS7960 Left Motor Driver
-const int PIN_L_RPWM = 12; // Forward PWM
-const int PIN_L_LPWM = 13; // Reverse PWM
-const int PIN_L_EN   = 14; // Enable Pin (Active HIGH)
 
-// BTS7960 Right Motor Driver
-const int PIN_R_RPWM = 27; // Forward PWM
-const int PIN_R_LPWM = 32; // Reverse PWM
-const int PIN_R_EN   = 33; // Enable Pin (Active HIGH)
+// ============================================================
+// LEFT BTS7960
+// ============================================================
 
-// Left Quadrature Encoder (Interrupts)
-const int PIN_ENC_L_A = 34;
-const int PIN_ENC_L_B = 35;
+const int PIN_L_RPWM = 4;
+const int PIN_L_LPWM = 17;
+const int PIN_L_REN  = 23;
+const int PIN_L_LEN  = 5;
 
-// Right Quadrature Encoder (Interrupts)
-const int PIN_ENC_R_A = 36;
-const int PIN_ENC_R_B = 39;
 
-// Safety & Override Switch Inputs
-const int PIN_HW_ESTOP_SWITCH = 4;   // Active LOW emergency stop button
-const int PIN_MANUAL_OVERRIDE  = 2;   // Active HIGH manual joystick switch
+// ============================================================
+// RIGHT BTS7960
+// ============================================================
 
-// ================= State & Timing =================
-volatile long left_encoder_ticks = 0;
-volatile long right_encoder_ticks = 0;
+const int PIN_R_RPWM = 22;
+const int PIN_R_LPWM = 21;
+const int PIN_R_REN  = 18;
+const int PIN_R_LEN  = 19;
+
+
+// ============================================================
+// BRAIN ESP32 #2 UART
+// ============================================================
+
+const int PIN_UART_RX = 26;
+const int PIN_UART_TX = 25;
+
+HardwareSerial BrainSerial(2);
+
+
+// ============================================================
+// SAFETY
+// ============================================================
 
 unsigned long last_cmd_time = 0;
-unsigned long last_telemetry_time = 0;
-const unsigned long WATCHDOG_TIMEOUT_MS = 500;
-const unsigned long TELEMETRY_INTERVAL_MS = 50; // 20 Hz
 
-float target_left_mps = 0.0;
-float target_right_mps = 0.0;
-bool is_emergency_stopped = false;
-bool is_manual_mode = false;
+const unsigned long WATCHDOG_TIMEOUT_MS = 1000;
 
-// Quadrature Encoder ISRs
-void IRAM_ATTR left_encoder_isr() {
-  int b_val = digitalRead(PIN_ENC_L_B);
-  if (b_val == HIGH) {
-    left_encoder_ticks++;
-  } else {
-    left_encoder_ticks--;
-  }
-}
 
-void IRAM_ATTR right_encoder_isr() {
-  int b_val = digitalRead(PIN_ENC_R_B);
-  if (b_val == HIGH) {
-    right_encoder_ticks++;
-  } else {
-    right_encoder_ticks--;
-  }
-}
+// ============================================================
+// SPEED LIMITS
+// ============================================================
 
-// Drive individual BTS7960 H-Bridge
-void set_bts7960_speed(int rpwm_pin, int lpwm_pin, int en_pin, float speed_mps) {
-  if (is_emergency_stopped || abs(speed_mps) < 0.01) {
+const float DRIVE_SPEED = 0.30;
+const float TURN_SPEED  = 0.60;
+
+
+// ============================================================
+// CURRENT MOTOR TARGETS
+// ============================================================
+
+float target_left_speed  = 0.0;
+float target_right_speed = 0.0;
+
+
+// ============================================================
+// BTS7960 MOTOR CONTROL
+// ============================================================
+
+void set_bts7960_speed(
+  int rpwm_pin,
+  int lpwm_pin,
+  int ren_pin,
+  int len_pin,
+  float speed_norm
+) {
+
+  speed_norm = constrain(speed_norm, -1.0, 1.0);
+
+  // -------------------------
+  // STOP
+  // -------------------------
+
+  if (abs(speed_norm) < 0.01) {
+
     analogWrite(rpwm_pin, 0);
     analogWrite(lpwm_pin, 0);
-    digitalWrite(en_pin, LOW);
+
+    digitalWrite(ren_pin, LOW);
+    digitalWrite(len_pin, LOW);
+
     return;
   }
 
-  digitalWrite(en_pin, HIGH);
-  float max_speed = 0.50; // Max speed in m/s
-  int pwm_val = (int)(constrain(abs(speed_mps) / max_speed, 0.0, 1.0) * 255.0);
 
-  if (speed_mps > 0) {
-    // Forward direction
+  // -------------------------
+  // ENABLE DRIVER
+  // -------------------------
+
+  digitalWrite(ren_pin, HIGH);
+  digitalWrite(len_pin, HIGH);
+
+
+  // -------------------------
+  // PWM
+  // -------------------------
+
+  int pwm_val = (int)(
+    constrain(abs(speed_norm), 0.0, 1.0) * 255.0
+  );
+
+
+  // -------------------------
+  // POSITIVE DIRECTION
+  // -------------------------
+
+  if (speed_norm > 0) {
+
     analogWrite(rpwm_pin, pwm_val);
     analogWrite(lpwm_pin, 0);
-  } else {
-    // Reverse direction
+
+  }
+
+  // -------------------------
+  // NEGATIVE DIRECTION
+  // -------------------------
+
+  else {
+
     analogWrite(rpwm_pin, 0);
     analogWrite(lpwm_pin, pwm_val);
   }
 }
 
+
+// ============================================================
+// PROCESS COMMAND FROM BRAIN
+// ============================================================
+
+void process_command(String cmd) {
+
+  cmd.trim();
+
+  if (cmd.length() == 0) {
+    return;
+  }
+
+
+  // Debug output to USB Serial Monitor
+
+  Serial.print("Received: ");
+  Serial.println(cmd);
+
+
+  // ==========================================================
+  // FORWARD
+  //
+  // Physical polarity:
+  // Left  = positive
+  // Right = negative
+  // ==========================================================
+
+  if (cmd == "FORWARD") {
+
+    target_left_speed  = DRIVE_SPEED;
+    target_right_speed = -DRIVE_SPEED;
+
+    last_cmd_time = millis();
+  }
+
+
+  // ==========================================================
+  // BACKWARD
+  // ==========================================================
+
+  else if (cmd == "BACKWARD") {
+
+    target_left_speed  = -DRIVE_SPEED;
+    target_right_speed = DRIVE_SPEED;
+
+    last_cmd_time = millis();
+  }
+
+
+  // ==========================================================
+  // LEFT
+  // ==========================================================
+
+  else if (cmd == "LEFT") {
+
+    target_left_speed  = -TURN_SPEED;
+    target_right_speed = -TURN_SPEED;
+
+    last_cmd_time = millis();
+  }
+
+
+  // ==========================================================
+  // RIGHT
+  // ==========================================================
+
+  else if (cmd == "RIGHT") {
+
+    target_left_speed  = TURN_SPEED;
+    target_right_speed = TURN_SPEED;
+
+    last_cmd_time = millis();
+  }
+
+
+  // ==========================================================
+  // STOP
+  // ==========================================================
+
+  else if (cmd == "STOP") {
+
+    target_left_speed  = 0.0;
+    target_right_speed = 0.0;
+
+    last_cmd_time = millis();
+  }
+
+
+  // ==========================================================
+  // UNKNOWN COMMAND
+  // ==========================================================
+
+  else {
+
+    target_left_speed  = 0.0;
+    target_right_speed = 0.0;
+
+    Serial.println("INVALID COMMAND -> STOP");
+  }
+}
+
+
+// ============================================================
+// SETUP
+// ============================================================
+
 void setup() {
+
+  // USB Serial for debugging
+
   Serial.begin(115200);
 
-  // Motor Driver Pins
+
+  // Brain ESP32 UART
+
+  BrainSerial.begin(
+    115200,
+    SERIAL_8N1,
+    PIN_UART_RX,
+    PIN_UART_TX
+  );
+
+
+  // ==========================================================
+  // LEFT BTS7960 PINS
+  // ==========================================================
+
   pinMode(PIN_L_RPWM, OUTPUT);
   pinMode(PIN_L_LPWM, OUTPUT);
-  pinMode(PIN_L_EN, OUTPUT);
+  pinMode(PIN_L_REN, OUTPUT);
+  pinMode(PIN_L_LEN, OUTPUT);
+
+
+  // ==========================================================
+  // RIGHT BTS7960 PINS
+  // ==========================================================
 
   pinMode(PIN_R_RPWM, OUTPUT);
   pinMode(PIN_R_LPWM, OUTPUT);
-  pinMode(PIN_R_EN, OUTPUT);
+  pinMode(PIN_R_REN, OUTPUT);
+  pinMode(PIN_R_LEN, OUTPUT);
 
-  // Enable Drivers
-  digitalWrite(PIN_L_EN, HIGH);
-  digitalWrite(PIN_R_EN, HIGH);
 
-  // Safety & Switches
-  pinMode(PIN_HW_ESTOP_SWITCH, INPUT_PULLUP);
-  pinMode(PIN_MANUAL_OVERRIDE, INPUT_PULLDOWN);
+  // ==========================================================
+  // START WITH DRIVERS DISABLED
+  // ==========================================================
 
-  // Encoder Inputs
-  pinMode(PIN_ENC_L_A, INPUT_PULLUP);
-  pinMode(PIN_ENC_L_B, INPUT_PULLUP);
-  pinMode(PIN_ENC_R_A, INPUT_PULLUP);
-  pinMode(PIN_ENC_R_B, INPUT_PULLUP);
+  digitalWrite(PIN_L_REN, LOW);
+  digitalWrite(PIN_L_LEN, LOW);
 
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_L_A), left_encoder_isr, RISING);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_R_A), right_encoder_isr, RISING);
+  digitalWrite(PIN_R_REN, LOW);
+  digitalWrite(PIN_R_LEN, LOW);
+
+
+  analogWrite(PIN_L_RPWM, 0);
+  analogWrite(PIN_L_LPWM, 0);
+
+  analogWrite(PIN_R_RPWM, 0);
+  analogWrite(PIN_R_LPWM, 0);
+
+
+  // ==========================================================
+  // INITIAL WATCHDOG STATE
+  // ==========================================================
 
   last_cmd_time = millis();
+
+
+  // ==========================================================
+  // STARTUP MESSAGE
+  // ==========================================================
+
+  Serial.println();
+  Serial.println("=================================");
+  Serial.println("ARACHNID Rover ESP32 #1 READY");
+  Serial.println("=================================");
+  Serial.println("Brain UART RX = GPIO 26");
+  Serial.println("Brain UART TX = GPIO 25");
+  Serial.println("UART Baud     = 115200");
+  Serial.println("Drive Speed   = 30%");
+  Serial.println("Turn Speed    = 25%");
+  Serial.println("Watchdog      = 1000 ms");
+  Serial.println("=================================");
 }
 
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
+
 void loop() {
+
   unsigned long now = millis();
 
-  // 1. Check Hardware Switches
-  if (digitalRead(PIN_HW_ESTOP_SWITCH) == LOW) {
-    is_emergency_stopped = true;
-  }
-  is_manual_mode = (digitalRead(PIN_MANUAL_OVERRIDE) == HIGH);
 
-  // 2. Parse Incoming Serial Commands
-  if (Serial.available() > 0) {
-    String line = Serial.readStringUntil('\n');
-    StaticJsonDocument<256> doc;
-    DeserializationError error = deserializeJson(doc, line);
+  // ==========================================================
+  // RECEIVE COMMANDS FROM BRAIN ESP32 #2
+  // ==========================================================
 
-    if (!error) {
-      bool estop_flag = doc["e_stop"] | false;
-      if (estop_flag) {
-        is_emergency_stopped = true;
-      }
-      target_left_mps = doc["left_mps"] | 0.0;
-      target_right_mps = doc["right_mps"] | 0.0;
-      last_cmd_time = now;
-    }
+  while (BrainSerial.available() > 0) {
+
+    String line = BrainSerial.readStringUntil('\n');
+
+    line.trim();
+
+    process_command(line);
   }
 
-  // 3. Safety Watchdog Timeout (500ms auto-stop)
-  if (now - last_cmd_time > WATCHDOG_TIMEOUT_MS || is_emergency_stopped) {
-    target_left_mps = 0.0;
-    target_right_mps = 0.0;
+
+  // ==========================================================
+  // 1000 ms SAFETY WATCHDOG
+  //
+  // If Brain stops sending commands, STOP motors.
+  // ==========================================================
+
+  if (now - last_cmd_time > WATCHDOG_TIMEOUT_MS) {
+
+    target_left_speed  = 0.0;
+    target_right_speed = 0.0;
   }
 
-  // 4. Apply Motor Outputs
-  set_bts7960_speed(PIN_L_RPWM, PIN_L_LPWM, PIN_L_EN, target_left_mps);
-  set_bts7960_speed(PIN_R_RPWM, PIN_R_LPWM, PIN_R_EN, target_right_mps);
 
-  // 5. Send Encoder Telemetry at 20Hz
-  if (now - last_telemetry_time >= TELEMETRY_INTERVAL_MS) {
-    last_telemetry_time = now;
+  // ==========================================================
+  // APPLY LEFT MOTOR
+  // ==========================================================
 
-    StaticJsonDocument<192> odom_doc;
-    odom_doc["timestamp_ms"] = now;
-    odom_doc["left_ticks"] = left_encoder_ticks;
-    odom_doc["right_ticks"] = right_encoder_ticks;
-    odom_doc["left_mps"] = target_left_mps;
-    odom_doc["right_mps"] = target_right_mps;
-    odom_doc["e_stop"] = is_emergency_stopped;
-    odom_doc["watchdog"] = (now - last_cmd_time > WATCHDOG_TIMEOUT_MS);
+  set_bts7960_speed(
+    PIN_L_RPWM,
+    PIN_L_LPWM,
+    PIN_L_REN,
+    PIN_L_LEN,
+    target_left_speed
+  );
 
-    serializeJson(odom_doc, Serial);
-    Serial.println();
-  }
+
+  // ==========================================================
+  // APPLY RIGHT MOTOR
+  // ==========================================================
+
+  set_bts7960_speed(
+    PIN_R_RPWM,
+    PIN_R_LPWM,
+    PIN_R_REN,
+    PIN_R_LEN,
+    target_right_speed
+  );
 }

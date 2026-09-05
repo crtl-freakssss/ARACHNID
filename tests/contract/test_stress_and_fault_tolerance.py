@@ -58,7 +58,7 @@ def test_stress_1000_sensor_packets():
 
         packet = RangePacketValidator.build_packet(
             seq=i,
-            us_fl_mm=filt_us,
+            us_fc_mm=850.0, us_fl_mm=filt_us,
             us_fr_mm=filt_us,
             us_l_mm=1000.0,
             us_r_mm=1000.0,

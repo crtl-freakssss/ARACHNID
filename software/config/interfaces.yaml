@@ -34,6 +34,7 @@ rover_states:
 telemetry:
   ultrasonic:
     fields:
+      - us_fc_mm
       - us_fl_mm
       - us_fr_mm
       - us_l_mm

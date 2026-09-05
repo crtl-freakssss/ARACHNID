@@ -26,21 +26,43 @@ export type RoverState =
   | 'FAULT';
 
 export interface SensorStatusData {
+  us_fc: SensorStatus;
   us_fl: SensorStatus;
   us_fr: SensorStatus;
   us_l: SensorStatus;
   us_r: SensorStatus;
   tof_front: SensorStatus;
+
+  us_front?: SensorStatus;
+  us_45_left?: SensorStatus;
+  us_45_right?: SensorStatus;
+  us_left?: SensorStatus;
+  us_right?: SensorStatus;
+}
+
+export interface ToFScanData {
+  angle_deg: number;
+  distance_mm: number;
+  valid?: boolean;
 }
 
 export interface Telemetry {
   timestamp_ms: number;
   seq: number;
+  us_fc_mm: number;
   us_fl_mm: number;
   us_fr_mm: number;
   us_l_mm: number;
   us_r_mm: number;
+  us_front_mm?: number;
+  us_45_left_mm?: number;
+  us_45_right_mm?: number;
+  us_left_mm?: number;
+  us_right_mm?: number;
   tof_front_mm: number;
+  tof_angle_deg?: number | null;
+  tof_distance_mm?: number | null;
+  tof_scan?: ToFScanData | null;
   sensor_status: SensorStatusData;
 }
 
@@ -49,12 +71,14 @@ export interface RoverStatus {
   state: RoverState;
   mode: RoverMode;
   battery_percent: number;
+  pose?: Pose2D | null;
 }
 
 export interface HealthResponse {
   status: string;
   backend: boolean;
-  ros2_connected: boolean;
+  hardware_connected?: boolean;
+  ros2_connected?: boolean;
 }
 
 export interface ModeRequest {
@@ -96,6 +120,12 @@ export interface EmergencyStopResponse {
 export interface Point2D {
   x: number;
   y: number;
+}
+
+export interface Pose2D {
+  x: number;
+  y: number;
+  theta: number;
 }
 
 export interface MapData {

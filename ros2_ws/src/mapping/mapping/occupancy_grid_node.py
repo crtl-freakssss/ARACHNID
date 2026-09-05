@@ -40,10 +40,12 @@ class OccupancyGridNode(Node):
         self.declare_parameter("min_range_m", 0.02)
         self.declare_parameter("max_range_m", 2.50)
         self.declare_parameter("publish_rate_hz", 5.0)
+        self.declare_parameter("us_fc_mount_x_m", 0.16)
 
         self.min_range_m = float(self.get_parameter("min_range_m").value)
         self.max_range_m = float(self.get_parameter("max_range_m").value)
         rate = float(self.get_parameter("publish_rate_hz").value)
+        us_fc_x = float(self.get_parameter("us_fc_mount_x_m").value)
 
         self.grid = create_grid()
         self.latest_pose: Optional[Dict[str, Any]] = None
@@ -51,6 +53,7 @@ class OccupancyGridNode(Node):
         # Sensor mount geometry relative to robot base [mount_x, mount_y, mount_yaw]
         self.sensor_mounts = {
             "us_fl_mm": (0.15, 0.08, 0.349066),    # Front-Left: +20 deg
+            "us_fc_mm": (us_fc_x, 0.00, 0.0),      # Front-Center: 0 deg (Provisional)
             "us_fr_mm": (0.15, -0.08, -0.349066),  # Front-Right: -20 deg
             "us_l_mm": (0.00, 0.12, 1.570796),     # Left: +90 deg
             "us_r_mm": (0.00, -0.12, -1.570796),   # Right: -90 deg
@@ -150,15 +153,31 @@ class OccupancyGridNode(Node):
             if is_obstacle:
                 # Mark intermediate cells free
                 for cx, cy in ray_cells[:-1]:
-                    set_free(self.grid, cx, cy)
+                    self.update_cell(cx, cy, free=True)
                 # Mark endpoint occupied
                 if ray_cells:
                     last_cx, last_cy = ray_cells[-1]
-                    set_occupied(self.grid, last_cx, last_cy)
+                    self.update_cell(last_cx, last_cy, free=False)
             else:
                 # All cells free (no obstacle detected within range)
                 for cx, cy in ray_cells:
-                    set_free(self.grid, cx, cy)
+                    self.update_cell(cx, cy, free=True)
+
+    def update_cell(self, cx: int, cy: int, free: bool) -> None:
+        if not (0 <= cx < WIDTH and 0 <= cy < HEIGHT):
+            return
+        
+        current = self.grid[cy, cx]
+        if free:
+            if current == -1:
+                self.grid[cy, cx] = 0
+            elif current > 0:
+                self.grid[cy, cx] = max(0, current - 20)
+        else:
+            if current == -1:
+                self.grid[cy, cx] = 100
+            else:
+                self.grid[cy, cx] = min(100, current + 40)
 
     def publish_map(self) -> None:
         """Publish OccupancyGrid packet matching Contract v1.0.0."""

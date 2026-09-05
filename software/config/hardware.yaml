@@ -6,8 +6,9 @@ robot:
 
 sensors:
   ultrasonic:
-    count: 4
+    count: 5
     names:
+      - us_fc
       - us_fl
       - us_fr
       - us_l
@@ -22,12 +23,12 @@ sensors:
     update_hz: TBD
 
   imu:
-    enabled: true
+    enabled: false
     model: TBD
     update_hz: TBD
 
   encoders:
-    enabled: true
+    enabled: false
     ticks_per_rev: TBD
 
 power:
