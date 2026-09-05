@@ -41,29 +41,55 @@ class RoverState(str, Enum):
 class HealthResponse(BaseModel):
     status: str = "ok"
     backend: bool = True
-    ros2_connected: bool = True
+    hardware_connected: bool = True
+
+
+class ToFScanData(BaseModel):
+    angle_deg: float = 0.0
+    distance_mm: float = -1.0
+    valid: bool = False
 
 
 class SensorStatusData(BaseModel):
+    us_fc: SensorStatus = SensorStatus.OK
     us_fl: SensorStatus = SensorStatus.OK
     us_fr: SensorStatus = SensorStatus.OK
     us_l: SensorStatus = SensorStatus.OK
     us_r: SensorStatus = SensorStatus.OK
     tof_front: SensorStatus = SensorStatus.OK
 
+    us_front: Optional[SensorStatus] = None
+    us_45_left: Optional[SensorStatus] = None
+    us_45_right: Optional[SensorStatus] = None
+    us_left: Optional[SensorStatus] = None
+    us_right: Optional[SensorStatus] = None
+
 
 class Telemetry(BaseModel):
     timestamp_ms: int = 0
     seq: int = 0
 
+    # Person A aliases
+    us_fc_mm: float = -1.0
     us_fl_mm: float = -1.0
     us_fr_mm: float = -1.0
     us_l_mm: float = -1.0
     us_r_mm: float = -1.0
 
+    # Physical hardware named channels
+    us_front_mm: float = -1.0
+    us_right_mm: float = -1.0
+    us_left_mm: float = -1.0
+    us_45_right_mm: float = -1.0
+    us_45_left_mm: float = -1.0
+
     tof_front_mm: float = -1.0
+    tof_angle_deg: Optional[float] = None
+    tof_distance_mm: Optional[float] = None
+    tof_scan: Optional[ToFScanData] = None
 
     sensor_status: SensorStatusData = Field(default_factory=SensorStatusData)
+
 
 
 class RoverStatus(BaseModel):
@@ -71,6 +97,7 @@ class RoverStatus(BaseModel):
     state: RoverState = RoverState.DISCONNECTED
     mode: RoverMode = RoverMode.MANUAL
     battery_percent: float = Field(default=-1.0, ge=-1.0, le=100.0)
+    pose: Optional[Pose2D] = None
 
 
 class ModeRequest(BaseModel):
@@ -128,6 +155,12 @@ class EmergencyStopResponse(BaseModel):
 class Point2D(BaseModel):
     x: float = 0.0
     y: float = 0.0
+
+
+class Pose2D(BaseModel):
+    x: float = 0.0
+    y: float = 0.0
+    theta: float = 0.0
 
 
 class MapData(BaseModel):

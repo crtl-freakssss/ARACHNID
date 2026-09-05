@@ -67,4 +67,17 @@ describe('B3 Page Schemas & Logic Verification', () => {
     };
     expect(emergencyState.state).toBe('EMERGENCY_STOP');
   });
+
+  it('should validate Pose2D inside RoverStatus', () => {
+    const stateWithPose: RoverStatus = {
+      connected: true,
+      state: 'AUTONOMOUS',
+      mode: 'AUTONOMOUS',
+      battery_percent: 90,
+      pose: { x: 1.5, y: -2.0, theta: 3.14 }
+    };
+    expect(stateWithPose.pose?.x).toBe(1.5);
+    expect(stateWithPose.pose?.y).toBe(-2.0);
+    expect(stateWithPose.pose?.theta).toBe(3.14);
+  });
 });

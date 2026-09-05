@@ -92,11 +92,25 @@ export const DashboardPage: React.FC = () => {
     }
 
     // Robot Heading / Position Marker
-    const rx = width / 2 + (mapData.origin?.x || 0) * 15 * zoom;
-    const ry = height / 2 - (mapData.origin?.y || 0) * 15 * zoom;
+    const pose = status?.pose;
+    const originX = mapData?.origin?.x || -10;
+    const originY = mapData?.origin?.y || -10;
+    const res = mapData?.resolution_m_per_cell || 0.05;
+    
+    // Default to center if no pose is available
+    const rx = pose ? offsetX + ((pose.x - originX) / res) * cellPixelSize : width / 2;
+    const ry = pose ? offsetY + ((pose.y - originY) / res) * cellPixelSize : height / 2;
 
     ctx.save();
     ctx.translate(rx, ry);
+    
+    // Rotate based on heading (theta)
+    if (pose) {
+      // In canvas, y grows downwards. If theta is counter-clockwise, we might need -theta.
+      // Assuming standard mathematical theta (0 is right, pi/2 is up)
+      // Actually the standard canvas rotation is clockwise.
+      ctx.rotate(-pose.theta);
+    }
 
     // Robot chassis hexagon
     ctx.fillStyle = '#0b1f4d';
@@ -114,18 +128,19 @@ export const DashboardPage: React.FC = () => {
     ctx.fill();
 
     ctx.restore();
-  }, [mapData, navigationData, zoom, followRobot]);
+  }, [mapData, navigationData, zoom, followRobot, status?.pose]);
 
-  const batteryPct = Math.round(status?.battery_percent >= 0 ? status.battery_percent : 78);
-  const exploredPct = Math.round(explorationData?.explored_percent ?? 68);
-  const frontierCount = explorationData?.frontier_count ?? 12;
+  const batteryPct = status?.battery_percent >= 0 ? Math.round(status.battery_percent) : '--';
+  const exploredPct = explorationData?.explored_percent !== undefined ? Math.round(explorationData.explored_percent) : '--';
+  const frontierCount = explorationData?.frontier_count ?? '--';
   const currentTarget = explorationData?.current_goal
     ? `X: ${explorationData.current_goal.x.toFixed(2)}, Y: ${explorationData.current_goal.y.toFixed(2)}`
-    : 'FRONTIER 08';
+    : '--';
 
-  const posX = mapData?.origin?.x?.toFixed(2) || '4.21';
-  const posY = mapData?.origin?.y?.toFixed(2) || '7.83';
-  const velocityMps = status?.mode === 'AUTONOMOUS' ? '0.42 m/s' : '0.00 m/s';
+  const posX = status?.pose?.x !== undefined ? status.pose.x.toFixed(2) : '--';
+  const posY = status?.pose?.y !== undefined ? status.pose.y.toFixed(2) : '--';
+  const headingDeg = status?.pose?.theta !== undefined ? Math.round(status.pose.theta * (180 / Math.PI)) : '--';
+  const velocityMps = '--'; // True velocity isn't tracked in status currently, default to -- instead of fake
 
   return (
     <div className="flex flex-col gap-6">
@@ -232,11 +247,11 @@ export const DashboardPage: React.FC = () => {
           <span className="font-label-caps text-[#45464f] text-xs w-24">BATTERY</span>
           <div className="flex-1 mx-3 h-1.5 bg-[#ededf5] rounded-full overflow-hidden">
             <div
-              className={`h-full ${batteryPct < 20 ? 'bg-[#D71920]' : 'bg-[#10B981]'}`}
-              style={{ width: `${batteryPct}%` }}
+              className={`h-full ${typeof batteryPct === 'number' && batteryPct < 20 ? 'bg-[#D71920]' : 'bg-[#10B981]'}`}
+              style={{ width: `${typeof batteryPct === 'number' ? batteryPct : 0}%` }}
             />
           </div>
-          <span className="font-data-mono-sm text-[#000928] font-bold text-xs">{batteryPct}%</span>
+          <span className="font-data-mono-sm text-[#000928] font-bold text-xs">{batteryPct}{typeof batteryPct === 'number' ? '%' : ''}</span>
         </div>
 
         <div className="border border-[#c5c6d0] bg-[#ffffff] rounded-lg p-3.5 flex items-center justify-between shadow-sm">
@@ -249,7 +264,7 @@ export const DashboardPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-3">
           <div className="border border-[#c5c6d0] bg-[#ffffff] rounded-lg p-3.5 flex flex-col shadow-sm">
             <span className="font-label-caps text-[#45464f] text-[10px] mb-1">HEADING</span>
-            <span className="font-data-mono-lg text-lg text-[#000928] font-bold">142°</span>
+            <span className="font-data-mono-lg text-lg text-[#000928] font-bold">{headingDeg}°</span>
           </div>
 
           <div className="border border-[#c5c6d0] bg-[#ffffff] rounded-lg p-3.5 flex flex-col shadow-sm">

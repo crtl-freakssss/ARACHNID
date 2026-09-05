@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+# pyrefly: ignore [missing-import]
 from backend.main import app, rover_state
 
 
@@ -10,7 +11,7 @@ def test_health():
         data = response.json()
         assert data["status"] == "ok"
         assert data["backend"] is True
-        assert data["ros2_connected"] is True
+        assert data["hardware_connected"] is True
 
 
 def test_rover_status():
@@ -128,6 +129,24 @@ def test_map():
         assert "height" in data
         assert "origin" in data
         assert "data" in data
+        
+        # Verify it's using the new GlobalMapper (400x400)
+        assert data["width"] == 400
+        assert data["height"] == 400
+        
+        # Verify a live ToF update changes the map
+        from backend.main import autonomy_engine
+        
+        # Inject a ToF measurement into the autonomy engine's mapper manually
+        # This simulates the engine picking up a live ToF telemetry reading
+        autonomy_engine.mapper.update_from_tof((0.0, 0.0, 0.0), 90.0, 1500.0) # 1.5m straight ahead
+        
+        # Fetch the map again
+        response2 = client.get("/api/map")
+        data2 = response2.json()
+        
+        # 100 is the occupied cell value. Prove the map was modified.
+        assert 100 in data2["data"]
 
 
 def test_navigation():

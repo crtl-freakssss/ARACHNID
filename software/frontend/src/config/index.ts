@@ -11,7 +11,7 @@ export interface AppConfig {
   reconnectIntervalMs: number;
 }
 
-const BACKEND_PORT = '8100';
+const BACKEND_PORT = '8000';
 
 const getApiBaseUrl = (): string => {
   if (typeof window !== 'undefined' && window.location) {

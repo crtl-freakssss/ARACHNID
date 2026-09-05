@@ -11,11 +11,13 @@ import type {
   RoverMode,
   RoverStatus,
   Telemetry,
+  ToFScanData,
 } from '../types/index';
 
 interface RoverContextType {
   status: RoverStatus;
   telemetry: Telemetry | null;
+  tofScan: ToFScanData | null;
   mapData: MapData | null;
   navigationData: NavigationData | null;
   explorationData: ExplorationData | null;
@@ -43,6 +45,7 @@ const RoverContext = createContext<RoverContextType | undefined>(undefined);
 export const RoverProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [status, setStatus] = useState<RoverStatus>(defaultStatus);
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
+  const [tofScan, setTofScan] = useState<ToFScanData | null>(null);
   const [mapData, setMapData] = useState<MapData | null>(null);
   const [navigationData, setNavigationData] = useState<NavigationData | null>(null);
   const [explorationData, setExplorationData] = useState<ExplorationData | null>(null);
@@ -95,6 +98,10 @@ export const RoverProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setTelemetry(data);
     });
 
+    const unsubTofScan = wsService.subscribe<ToFScanData>('tof_scan', (data) => {
+      setTofScan(data);
+    });
+
     const unsubBattery = wsService.subscribe<{ battery_percent: number }>('battery_update', (data) => {
       setStatus((prev) => ({ ...prev, battery_percent: data.battery_percent }));
     });
@@ -125,6 +132,7 @@ export const RoverProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       unsubState();
       unsubRoverStatus();
       unsubTelemetry();
+      unsubTofScan();
       unsubBattery();
       unsubMap();
       unsubNav();
@@ -220,6 +228,7 @@ export const RoverProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       value={{
         status,
         telemetry,
+        tofScan,
         mapData,
         navigationData,
         explorationData,

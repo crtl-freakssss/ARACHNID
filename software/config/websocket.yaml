@@ -41,6 +41,7 @@ websocket:
         type: sensor_telemetry
         timestamp_ms: 0
         data:
+          us_fc_mm: 1100
           us_fl_mm: 1200
           us_fr_mm: 950
           us_l_mm: 760

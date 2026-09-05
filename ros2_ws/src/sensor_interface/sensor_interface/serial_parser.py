@@ -31,6 +31,7 @@ class RangePacketValidator:
     REQUIRED_FIELDS = [
         "timestamp_ms",
         "seq",
+        "us_fc_mm",
         "us_fl_mm",
         "us_fr_mm",
         "us_l_mm",
@@ -54,6 +55,7 @@ class RangePacketValidator:
     def build_packet(
         cls,
         seq: int,
+        us_fc_mm: float,
         us_fl_mm: float,
         us_fr_mm: float,
         us_l_mm: float,
@@ -67,6 +69,7 @@ class RangePacketValidator:
             timestamp_ms = int(time.time() * 1000)
         if sensor_status is None:
             sensor_status = {
+                "us_fc": "OK",
                 "us_fl": "OK",
                 "us_fr": "OK",
                 "us_l": "OK",
@@ -76,6 +79,7 @@ class RangePacketValidator:
         return {
             "timestamp_ms": int(timestamp_ms),
             "seq": int(seq),
+            "us_fc_mm": round(float(us_fc_mm), 1),
             "us_fl_mm": round(float(us_fl_mm), 1),
             "us_fr_mm": round(float(us_fr_mm), 1),
             "us_l_mm": round(float(us_l_mm), 1),

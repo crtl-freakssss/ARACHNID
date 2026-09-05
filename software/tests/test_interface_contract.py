@@ -214,6 +214,7 @@ def test_interfaces_definitions(interfaces):
     ultrasonic = telemetry.get("ultrasonic", {})
 
     assert ultrasonic.get("fields") == [
+        "us_fc_mm",
         "us_fl_mm",
         "us_fr_mm",
         "us_l_mm",
@@ -254,9 +255,10 @@ def test_hardware_definitions(hardware):
 
     ultrasonic = sensors.get("ultrasonic", {})
 
-    assert ultrasonic.get("count") == 4
+    assert ultrasonic.get("count") == 5
 
     assert ultrasonic.get("names") == [
+        "us_fc",
         "us_fl",
         "us_fr",
         "us_l",
@@ -275,13 +277,13 @@ def test_hardware_definitions(hardware):
 
     imu = sensors.get("imu", {})
 
-    assert imu.get("enabled") is True
+    assert imu.get("enabled") is False
     assert imu.get("model") == "TBD"
     assert imu.get("update_hz") == "TBD"
 
     encoders = sensors.get("encoders", {})
 
-    assert encoders.get("enabled") is True
+    assert encoders.get("enabled") is False
     assert encoders.get("ticks_per_rev") == "TBD"
 
     robot = hardware.get("robot", {})

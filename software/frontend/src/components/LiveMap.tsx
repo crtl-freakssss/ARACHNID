@@ -6,7 +6,7 @@ import { useRover } from '../hooks/useRover';
  * The visual centerpiece of the interface.
  */
 export const LiveMap: React.FC = () => {
-  const { mapData, navigationData, explorationData } = useRover();
+  const { status, mapData, navigationData, explorationData } = useRover();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -16,6 +16,8 @@ export const LiveMap: React.FC = () => {
   const dragRef = useRef({ x: 0, y: 0 });
 
   const [size, setSize] = useState({ w: 800, h: 520 });
+
+  const [hasAutoFit, setHasAutoFit] = useState(false);
 
   // Responsive container
   useEffect(() => {
@@ -29,10 +31,53 @@ export const LiveMap: React.FC = () => {
     return () => obs.disconnect();
   }, []);
 
-  // Center on load
+  // Auto-fit map content
   useEffect(() => {
-    setPan({ x: size.w / 2, y: size.h / 2 });
-  }, [size.w, size.h]);
+    if (!mapData || mapData.width === 0 || size.w === 0 || hasAutoFit) return;
+
+    const res = mapData.resolution_m_per_cell || 0.05;
+    const minX = mapData.origin.x;
+    const maxX = mapData.origin.x + mapData.width * res;
+    const minY = mapData.origin.y;
+    const maxY = mapData.origin.y + mapData.height * res;
+    
+    // Include rover (0,0)
+    let bMinX = Math.min(minX, 0);
+    let bMaxX = Math.max(maxX, 0);
+    let bMinY = Math.min(minY, 0);
+    let bMaxY = Math.max(maxY, 0);
+
+    if (explorationData?.current_goal) {
+       bMinX = Math.min(bMinX, explorationData.current_goal.x);
+       bMaxX = Math.max(bMaxX, explorationData.current_goal.x);
+       bMinY = Math.min(bMinY, explorationData.current_goal.y);
+       bMaxY = Math.max(bMaxY, explorationData.current_goal.y);
+    }
+    
+    const pad = 1.0; 
+    bMinX -= pad; bMaxX += pad;
+    bMinY -= pad; bMaxY += pad;
+
+    const widthM = bMaxX - bMinX;
+    const heightM = bMaxY - bMinY;
+
+    if (widthM > 0 && heightM > 0) {
+      const zoomX = size.w / (widthM * 20);
+      const zoomY = size.h / (heightM * 20);
+      const newZoom = Math.max(4, Math.min(60, Math.min(zoomX, zoomY)));
+      setZoom(newZoom);
+      
+      const newScale = newZoom * 20;
+      const cx = (bMinX + bMaxX) / 2;
+      const cy = (bMinY + bMaxY) / 2;
+
+      setPan({
+        x: size.w / 2 - (cx * newScale),
+        y: size.h / 2 - (-cy * newScale)
+      });
+      setHasAutoFit(true);
+    }
+  }, [mapData, explorationData, size, hasAutoFit]);
 
   // Mouse interaction
   const onDown = (e: React.MouseEvent) => {
@@ -153,6 +198,16 @@ export const LiveMap: React.FC = () => {
     }
 
     // Rover — blue dot
+    const pose = status?.pose;
+    const rx = pose ? pose.x * scale : 0;
+    const ry = pose ? -pose.y * scale : 0;
+    
+    ctx.save();
+    ctx.translate(rx, ry);
+    if (pose) {
+      ctx.rotate(-pose.theta);
+    }
+
     ctx.fillStyle = '#1a2b5f';
     ctx.beginPath();
     ctx.arc(0, 0, 5, 0, Math.PI * 2);
@@ -166,9 +221,11 @@ export const LiveMap: React.FC = () => {
     ctx.lineTo(-3.5, -2);
     ctx.closePath();
     ctx.fill();
+    
+    ctx.restore();
 
     ctx.restore();
-  }, [mapData, navigationData, explorationData, pan, zoom, size]);
+  }, [mapData, navigationData, explorationData, pan, zoom, size, status?.pose]);
 
   return (
     <div ref={containerRef} style={{ width: '100%' }}>

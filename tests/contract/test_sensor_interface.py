@@ -27,7 +27,7 @@ def test_range_packet_validator():
 
     valid_packet = RangePacketValidator.build_packet(
         seq=1,
-        us_fl_mm=450.0,
+        us_fc_mm=850.0, us_fl_mm=450.0,
         us_fr_mm=460.0,
         us_l_mm=1200.0,
         us_r_mm=1180.0,

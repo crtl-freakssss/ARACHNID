@@ -14,7 +14,6 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from motor_bridge.packet_builder import PacketBuilder
-from motor_bridge.serial_bridge import SerialBridge
 from motor_bridge.watchdog import MotorWatchdog
 
 
@@ -44,12 +43,9 @@ class MotorBridgeNode(Node):
         # Core submodules
         self.packet_builder = PacketBuilder(wheel_base_m=wheel_base, wheel_radius_m=wheel_radius)
         self.watchdog = MotorWatchdog(timeout_s=watchdog_timeout)
-        self.serial_bridge = SerialBridge(
-            port=drive_port,
-            baudrate=baudrate,
-            mock_mode=mock_mode,
-            error_callback=self.publish_error,
-        )
+
+        # Publisher for raw serial string commands
+        self.serial_pub = self.create_publisher(String, "/motor_commands_serial", 10)
 
         # State setpoints
         self.current_cmd_id = "INIT-000"
@@ -117,23 +113,17 @@ class MotorBridgeNode(Node):
             self.current_linear_mps = 0.0
             self.current_angular_rads = 0.0
 
-            stop_packet = self.packet_builder.build_stop_packet(
-                command_id="ESTOP-CMD",
-                source="EMERGENCY_STOP",
-                e_stop=True,
-            )
-            self.serial_bridge.send_packet(stop_packet)
+            msg = String()
+            msg.data = self.packet_builder.build_string_packet(0.0, 0.0)
+            self.serial_pub.publish(msg)
             self.get_logger().error("Emergency Stop engaged in Motor Bridge!")
 
     def control_loop(self) -> None:
         """Periodic 20Hz loop enforcing safety watchdog and dispatching serial packets."""
         if self.is_emergency_stop:
-            stop_packet = self.packet_builder.build_stop_packet(
-                command_id="ESTOP-CMD",
-                source="EMERGENCY_STOP",
-                e_stop=True,
-            )
-            self.serial_bridge.send_packet(stop_packet)
+            msg = String()
+            msg.data = self.packet_builder.build_string_packet(0.0, 0.0)
+            self.serial_pub.publish(msg)
             return
 
         # Check safety watchdog
@@ -149,21 +139,16 @@ class MotorBridgeNode(Node):
                 )
             self.current_linear_mps = 0.0
             self.current_angular_rads = 0.0
-            packet = self.packet_builder.build_stop_packet(
-                command_id="WATCHDOG-STOP",
-                source="AUTONOMY",
-                e_stop=False,
-            )
+            cmd_str = self.packet_builder.build_string_packet(0.0, 0.0)
         else:
-            packet = self.packet_builder.build_drive_packet(
-                command_id=self.current_cmd_id,
-                linear_mps=self.current_linear_mps,
-                angular_rads=self.current_angular_rads,
-                source=self.current_source,
-                e_stop=False,
+            cmd_str = self.packet_builder.build_string_packet(
+                self.current_linear_mps,
+                self.current_angular_rads,
             )
 
-        self.serial_bridge.send_packet(packet)
+        msg = String()
+        msg.data = cmd_str
+        self.serial_pub.publish(msg)
 
     def publish_error(
         self,
@@ -187,14 +172,10 @@ class MotorBridgeNode(Node):
         self.error_pub.publish(msg)
 
     def destroy_node(self) -> None:
-        if hasattr(self, "serial_bridge") and self.serial_bridge:
-            stop_packet = self.packet_builder.build_stop_packet(
-                command_id="SHUTDOWN-STOP",
-                source="EMERGENCY_STOP",
-                e_stop=True,
-            )
-            self.serial_bridge.send_packet(stop_packet)
-            self.serial_bridge.close()
+        if hasattr(self, "serial_pub"):
+            msg = String()
+            msg.data = self.packet_builder.build_string_packet(0.0, 0.0)
+            self.serial_pub.publish(msg)
         super().destroy_node()
 
 

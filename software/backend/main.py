@@ -8,10 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import create_router
 from backend.logging.logger import RoverLogger
-from backend.ros2 import get_ros2_provider
+from backend.hardware.factory import get_hardware_gateway
 from backend.safety.manager import SafetyManager
 from backend.services.rover_state import RoverStateManager
 from backend.websocket.manager import WebSocketManager
+from backend.autonomy.engine import AutonomyEngine
 
 # ─────────────────────────────────────────────────────────────
 # Shared Service Singletons
@@ -24,24 +25,31 @@ safety_manager = SafetyManager(
     rover_state=rover_state,
 )
 
-ros2_provider = get_ros2_provider(
+hardware_gateway = get_hardware_gateway(
     rover_state=rover_state,
     websocket_manager=websocket_manager,
 )
-mock_ros2 = ros2_provider
+
+autonomy_engine = AutonomyEngine(
+    rover_state=rover_state,
+    gateway=hardware_gateway,
+    websocket_manager=websocket_manager
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("ARACHNID backend starting up")
-    await ros2_provider.start()
-    logger.info(f"ROS2 provider ({ros2_provider.__class__.__name__}) started")
+    await hardware_gateway.start()
+    logger.info(f"Hardware gateway ({hardware_gateway.__class__.__name__}) started")
+    await autonomy_engine.start()
 
     yield
 
     logger.info("ARACHNID backend shutting down")
-    await ros2_provider.stop()
-    logger.info("ROS2 provider stopped cleanly")
+    await autonomy_engine.stop()
+    await hardware_gateway.stop()
+    logger.info("Hardware gateway stopped cleanly")
 
 
 app = FastAPI(
@@ -63,7 +71,8 @@ app.include_router(
         rover_state=rover_state,
         safety_manager=safety_manager,
         logger=logger,
-        ros2_provider=ros2_provider,
+        hardware_gateway=hardware_gateway,
+        autonomy_engine=autonomy_engine,
     )
 )
 

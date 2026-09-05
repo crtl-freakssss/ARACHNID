@@ -23,7 +23,7 @@ export const ExplorationPage: React.FC = () => {
         <div>
           <h2 style={{ fontSize: '1.15rem', fontWeight: 800 }}>FRONTIER-BASED AUTONOMOUS EXPLORATION</h2>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-            Unmapped frontier detection and goal assignment by Person A (ROS2 Autonomy)
+            Unmapped frontier detection and autonomous goal assignment
           </div>
         </div>
 

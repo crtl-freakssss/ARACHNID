@@ -1,173 +1,299 @@
 /*
-  ARACHNID Sensor ESP32 Firmware
-  Person A (Robotics & Autonomy) - Contract v1.0.0
+  FINAL DIRECT-WIFI BRAIN GATEWAY
+  ARACHNID Sensor ESP32 #2 Firmware
   
-  Reads:
-    - 4x HC-SR04 Ultrasonic Sensors (Front-Left, Front-Right, Left, Right)
-    - 1x VL53L0X Time-of-Flight Sensor (I2C)
-    - 1x MPU6050 6-DOF IMU (I2C)
-    - 2x Ground IR Cliff / Proximity Sensors
+  Architecture:
+  SOFTWARE (Wi-Fi TCP) <--> BRAIN ESP32 <--> (UART) <--> ROVER ESP32
   
-  Outputs:
-    - RangePacket JSON (at 20Hz)
-    - ImuPacket JSON (at 20Hz)
-  Baud: 115200
+  Responsibilities:
+  - Start Wi-Fi AP (ARACHNID, 192.168.4.1) and TCP server (Port 80)
+  - Read 5x Ultrasonic sensors continuously
+  - Sweep ToF sensor via Servo (30 to 150 degrees)
+  - Transmit canonical JSON telemetry ('sensor_telemetry') to software
+  - Receive ASCII movement commands (FORWARD, BACKWARD, etc.) from software
+  - Forward ASCII commands over UART to Rover ESP32
+  - DO NOT make autonomous navigation decisions
 */
 
-#include <Wire.h>
+#include <Adafruit_VL53L0X.h>
 #include <ArduinoJson.h>
+#include <WiFi.h>
+#include <Wire.h>
+#include <ESP32Servo.h>
 
 // ================= Pin Configuration =================
-// HC-SR04 Front-Left
-const int PIN_US_FL_TRIG = 5;
-const int PIN_US_FL_ECHO = 18;
 
-// HC-SR04 Front-Right
-const int PIN_US_FR_TRIG = 19;
-const int PIN_US_FR_ECHO = 21;
+// Ultrasonic Pins
+#define TRIG_PIN 25
+#define US_FRONT 32     // us_fc_mm
+#define US_45_LEFT 27   // us_fl_mm
+#define US_45_RIGHT 35  // us_fr_mm
+#define US_LEFT 34      // us_l_mm
+#define US_RIGHT 33     // us_r_mm
 
-// HC-SR04 Left
-const int PIN_US_L_TRIG = 22;
-const int PIN_US_L_ECHO = 23;
+// I2C Pins (ToF)
+#define TOF_SDA 21
+#define TOF_SCL 22
 
-// HC-SR04 Right
-const int PIN_US_R_TRIG = 25;
-const int PIN_US_R_ECHO = 26;
+// Servo Pin
+#define SERVO_PIN 14
 
-// Ground IR Proximity Sensors
-const int PIN_IR_GROUND_L = 34;
-const int PIN_IR_GROUND_R = 35;
+// UART to ESP32 #1 (Motor Controller)
+#define PIN_UART2_RX 18 // Brain RX <- Rover TX (GPIO25)
+#define PIN_UART2_TX 19 // Brain TX -> Rover RX (GPIO26)
 
-// I2C Pins (SDA / SCL)
-const int PIN_I2C_SDA = 16;
-const int PIN_I2C_SCL = 17;
+// ================= Hardware Objects =================
+Adafruit_VL53L0X lox = Adafruit_VL53L0X();
+Servo tofServo;
+
+// ================= Wi-Fi Configuration =================
+const char *ssid = "ARACHNID";
+const char *password = "arachnid123";
+IPAddress local_ip(192, 168, 4, 1);
+IPAddress gateway(192, 168, 4, 1);
+IPAddress subnet(255, 255, 255, 0);
+WiFiServer server(80);
+WiFiClient currentClient;
 
 // ================= State & Timing =================
 unsigned long seq_num = 0;
-unsigned long last_sample_time = 0;
-const unsigned long SAMPLE_INTERVAL_MS = 50; // 20 Hz
 
-// Sensor Health Tracking
-struct SensorHealth {
-  bool us_fl_ok = true;
-  bool us_fr_ok = true;
-  bool us_l_ok = true;
-  bool us_r_ok = true;
-  bool tof_ok = true;
-  bool imu_ok = true;
-} health;
+// Ultrasonic State Machine
+const int NUM_US = 5;
+const int us_pins[NUM_US] = {US_FRONT, US_45_LEFT, US_45_RIGHT, US_LEFT, US_RIGHT};
+int current_us_index = 0;
+unsigned long us_trigger_time = 0;
+bool us_waiting_echo = false;
 
-// Ultrasonic distance measurement (returns distance in mm)
-float read_ultrasonic_mm(int trig_pin, int echo_pin, bool &sensor_ok) {
-  digitalWrite(trig_pin, LOW);
-  delayMicroseconds(2);
-  digitalWrite(trig_pin, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(trig_pin, LOW);
+// ISR Variables for Ultrasonic
+volatile unsigned long isr_echo_start = 0;
+volatile unsigned long isr_echo_duration = 0;
+volatile bool isr_echo_ready = false;
 
-  unsigned long duration_us = pulseIn(echo_pin, HIGH, 25000); // 25ms timeout (~4.2m)
-  if (duration_us == 0) {
-    sensor_ok = true;
-    return 3000.0; // Out of range max distance
+// Cached Sensor Values (3000.0 means max range, -1.0 means invalid/timeout)
+float cached_us[NUM_US] = {3000.0, 3000.0, 3000.0, 3000.0, 3000.0};
+
+bool tof_ok = true;
+
+// Servo Sweeping
+int servo_angle = 90;
+int servo_dir = 1;
+unsigned long last_servo_time = 0;
+const unsigned long SERVO_STEP_MS = 15;
+
+// ================= ISR Function =================
+void IRAM_ATTR echo_isr() {
+  unsigned long now = micros();
+  int pin_state = digitalRead(us_pins[current_us_index]);
+
+  if (pin_state == HIGH) {
+    isr_echo_start = now;
+  } else {
+    if (isr_echo_start != 0) {
+      isr_echo_duration = now - isr_echo_start;
+      isr_echo_ready = true;
+    }
+  }
+}
+
+// ================= Helper Functions =================
+void process_ultrasonics() {
+  unsigned long now_us = micros();
+
+  if (!us_waiting_echo) {
+    int echo_pin = us_pins[current_us_index];
+
+    // Trigger all sensors via shared TRIG_PIN
+    digitalWrite(TRIG_PIN, LOW);
+    delayMicroseconds(2);
+    digitalWrite(TRIG_PIN, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(TRIG_PIN, LOW);
+
+    isr_echo_start = 0;
+    isr_echo_duration = 0;
+    isr_echo_ready = false;
+
+    attachInterrupt(digitalPinToInterrupt(echo_pin), echo_isr, CHANGE);
+
+    us_trigger_time = now_us;
+    us_waiting_echo = true;
+  } else {
+    int echo_pin = us_pins[current_us_index];
+
+    if (isr_echo_ready) {
+      detachInterrupt(digitalPinToInterrupt(echo_pin));
+
+      // Calculate distance (Speed of sound = 343 m/s)
+      float dist = (isr_echo_duration * 0.343) / 2.0;
+      
+      if (dist < 20.0 || dist > 4000.0) {
+        dist = -1.0; // Mark invalid (out of bounds)
+      }
+
+      cached_us[current_us_index] = dist;
+
+      us_waiting_echo = false;
+      current_us_index = (current_us_index + 1) % NUM_US;
+
+    } else if (now_us - us_trigger_time > 24000) { // ~24ms timeout (~4m)
+      detachInterrupt(digitalPinToInterrupt(echo_pin));
+
+      cached_us[current_us_index] = -1.0; // Mark invalid (timeout)
+
+      us_waiting_echo = false;
+      current_us_index = (current_us_index + 1) % NUM_US;
+    }
+  }
+}
+
+void process_servo_and_tof() {
+  unsigned long now = millis();
+  if (now - last_servo_time >= SERVO_STEP_MS) {
+    last_servo_time = now;
+
+    // Update Servo Position
+    servo_angle += (2 * servo_dir);
+    if (servo_angle >= 150) {
+      servo_angle = 150;
+      servo_dir = -1;
+    } else if (servo_angle <= 30) {
+      servo_angle = 30;
+      servo_dir = 1;
+    }
+    tofServo.write(servo_angle);
+
+    // Read ToF Distance
+    float dist_mm = -1.0;
+    if (tof_ok) {
+      VL53L0X_RangingMeasurementData_t measure;
+      lox.rangingTest(&measure, false);
+      
+      if (measure.RangeStatus != 4) { // 4 means out of range
+        dist_mm = measure.RangeMilliMeter;
+        if (dist_mm < 10.0 || dist_mm > 2000.0) {
+          dist_mm = -1.0;
+        }
+      }
+    }
+    
+    // Output Canonical Telemetry JSON Format
+    StaticJsonDocument<256> doc;
+    doc["type"] = "sensor_telemetry";
+    doc["timestamp_ms"] = now;
+    doc["seq"] = seq_num++;
+    doc["us_fc_mm"] = cached_us[0];
+    doc["us_fl_mm"] = cached_us[1];
+    doc["us_fr_mm"] = cached_us[2];
+    doc["us_l_mm"] = cached_us[3];
+    doc["us_r_mm"] = cached_us[4];
+    doc["tof_angle_deg"] = servo_angle;
+    doc["tof_distance_mm"] = dist_mm;
+    
+    String telemetry_str;
+    serializeJson(doc, telemetry_str);
+    
+    // Send to Serial for debugging, and TCP client if connected
+    Serial.println(telemetry_str);
+    if (currentClient && currentClient.connected()) {
+      currentClient.println(telemetry_str);
+    }
+  }
+}
+
+void emergency_stop_motors() {
+  // If Wi-Fi disconnects, explicitly send STOP ASCII command to Rover ESP32
+  Serial2.println("STOP");
+  Serial.println("EMERGENCY STOP INVOKED - SENT STOP TO MOTORS");
+}
+
+// ================= Setup =================
+void setup() {
+  // Debug Serial
+  Serial.begin(115200);
+  while (!Serial && millis() < 2000) delay(10);
+  Serial.println("\nInitializing Brain ESP32 Gateway...");
+
+  // UART to Rover Motor Controller
+  Serial2.begin(115200, SERIAL_8N1, PIN_UART2_RX, PIN_UART2_TX);
+
+  // Init Wi-Fi SoftAP
+  WiFi.softAPConfig(local_ip, gateway, subnet);
+  WiFi.softAP(ssid, password);
+  server.begin();
+  Serial.println("Wi-Fi AP Started: ARACHNID (192.168.4.1:80)");
+  
+  // Configure Ultrasonic Pins
+  pinMode(TRIG_PIN, OUTPUT);
+  digitalWrite(TRIG_PIN, LOW);
+  pinMode(US_FRONT, INPUT);
+  pinMode(US_45_LEFT, INPUT);
+  pinMode(US_45_RIGHT, INPUT);
+  pinMode(US_LEFT, INPUT);
+  pinMode(US_RIGHT, INPUT);
+
+  // Configure ToF
+  Wire.begin(TOF_SDA, TOF_SCL);
+  Wire.setClock(400000);
+  if (!lox.begin(0x29, false, &Wire)) {
+    Serial.println("Warning: VL53L0X ToF not found!");
+    tof_ok = false;
+  }
+  
+  // Configure Servo
+  tofServo.setPeriodHertz(50);
+  tofServo.attach(SERVO_PIN, 500, 2400);
+  tofServo.write(servo_angle);
+}
+
+// ================= Main Loop =================
+void loop() {
+  // Handle Wi-Fi Client Connection
+  if (server.hasClient()) {
+    if (!currentClient || !currentClient.connected()) {
+      if (currentClient) currentClient.stop();
+      currentClient = server.available();
+      Serial.println("Software backend connected via TCP.");
+    } else {
+      WiFiClient newClient = server.available();
+      newClient.stop(); // Only allow one client
+    }
   }
 
-  // Speed of sound: 0.343 mm/us -> (duration * 0.343) / 2
-  float distance_mm = (duration_us * 0.343) / 2.0;
-  if (distance_mm < 20.0) distance_mm = 20.0;
-  if (distance_mm > 3000.0) distance_mm = 3000.0;
+  // Handle Client Disconnect
+  if (currentClient && !currentClient.connected()) {
+    currentClient.stop();
+    Serial.println("Software backend disconnected.");
+    emergency_stop_motors(); // Ensure rover stops if connection drops
+  }
 
-  sensor_ok = true;
-  return distance_mm;
-}
+  // 1. Advance Ultrasonic State Machine
+  process_ultrasonics();
 
-// Time-of-Flight measurement (returns distance in mm)
-float read_tof_mm(bool &sensor_ok) {
-  // In physical hardware: return lox.readRange();
-  sensor_ok = true;
-  return 850.0;
-}
+  // 2. Process Servo Sweep and Transmit Telemetry
+  process_servo_and_tof();
 
-// Read IMU Accelerometer & Gyroscope
-void read_imu_data(float &ax, float &ay, float &az, float &gx, float &gy, float &gz, bool &sensor_ok) {
-  // In physical hardware: mpu.getEvent(&a, &g, &temp);
-  ax = 0.0;
-  ay = 0.0;
-  az = 9.80665;
-  gx = 0.0;
-  gy = 0.0;
-  gz = 0.0;
-  sensor_ok = true;
-}
+  // 3. Transparent Command Bridge (Wi-Fi TCP -> Motor Controller UART)
+  if (currentClient && currentClient.connected()) {
+    while (currentClient.available()) {
+      char c = currentClient.read();
+      Serial2.write(c); // Forward byte to Rover
+      Serial.write(c);  // Echo to local debug serial
+    }
+  }
 
-void setup() {
-  Serial.begin(115200);
-  while (!Serial && millis() < 2000) { delay(10); }
+  // 4. Fallback Command Bridge (Local USB -> Motor Controller UART)
+  while (Serial.available()) {
+    char c = Serial.read();
+    Serial2.write(c);
+  }
 
-  pinMode(PIN_US_FL_TRIG, OUTPUT);
-  pinMode(PIN_US_FL_ECHO, INPUT);
-  pinMode(PIN_US_FR_TRIG, OUTPUT);
-  pinMode(PIN_US_FR_ECHO, INPUT);
-  pinMode(PIN_US_L_TRIG, OUTPUT);
-  pinMode(PIN_US_L_ECHO, INPUT);
-  pinMode(PIN_US_R_TRIG, OUTPUT);
-  pinMode(PIN_US_R_ECHO, INPUT);
-
-  pinMode(PIN_IR_GROUND_L, INPUT);
-  pinMode(PIN_IR_GROUND_R, INPUT);
-
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-}
-
-void loop() {
-  unsigned long current_time = millis();
-
-  if (current_time - last_sample_time >= SAMPLE_INTERVAL_MS) {
-    last_sample_time = current_time;
-    seq_num++;
-
-    // 1. Read Distance Sensors (mm)
-    float us_fl = read_ultrasonic_mm(PIN_US_FL_TRIG, PIN_US_FL_ECHO, health.us_fl_ok);
-    float us_fr = read_ultrasonic_mm(PIN_US_FR_TRIG, PIN_US_FR_ECHO, health.us_fr_ok);
-    float us_l  = read_ultrasonic_mm(PIN_US_L_TRIG, PIN_US_L_ECHO, health.us_l_ok);
-    float us_r  = read_ultrasonic_mm(PIN_US_R_TRIG, PIN_US_R_ECHO, health.us_r_ok);
-    float tof_front = read_tof_mm(health.tof_ok);
-
-    // 2. Read IMU Data
-    float ax, ay, az, gx, gy, gz;
-    read_imu_data(ax, ay, az, gx, gy, gz, health.imu_ok);
-
-    // 3. Serialize RangePacket JSON (Contract v1.0.0)
-    StaticJsonDocument<256> range_doc;
-    range_doc["timestamp_ms"] = current_time;
-    range_doc["seq"] = seq_num;
-    range_doc["us_fl_mm"] = us_fl;
-    range_doc["us_fr_mm"] = us_fr;
-    range_doc["us_l_mm"] = us_l;
-    range_doc["us_r_mm"] = us_r;
-    range_doc["tof_front_mm"] = tof_front;
-
-    JsonObject status_obj = range_doc.createNestedObject("sensor_status");
-    status_obj["us_fl"] = health.us_fl_ok ? "OK" : "FAULT";
-    status_obj["us_fr"] = health.us_fr_ok ? "OK" : "FAULT";
-    status_obj["us_l"] = health.us_l_ok ? "OK" : "FAULT";
-    status_obj["us_r"] = health.us_r_ok ? "OK" : "FAULT";
-    status_obj["tof_front"] = health.tof_ok ? "OK" : "FAULT";
-
-    serializeJson(range_doc, Serial);
-    Serial.println();
-
-    // 4. Serialize ImuPacket JSON (Contract v1.0.0)
-    StaticJsonDocument<256> imu_doc;
-    imu_doc["timestamp_ms"] = current_time;
-    imu_doc["seq"] = seq_num;
-    imu_doc["accel_x_mps2"] = ax;
-    imu_doc["accel_y_mps2"] = ay;
-    imu_doc["accel_z_mps2"] = az;
-    imu_doc["gyro_x_rads"] = gx;
-    imu_doc["gyro_y_rads"] = gy;
-    imu_doc["gyro_z_rads"] = gz;
-
-    serializeJson(imu_doc, Serial);
-    Serial.println();
+  // 5. Motor Controller -> Wi-Fi/USB (Feedback/Logs)
+  while (Serial2.available()) {
+    char c = Serial2.read();
+    Serial.write(c);
+    if (currentClient && currentClient.connected()) {
+      currentClient.write(c);
+    }
   }
 }

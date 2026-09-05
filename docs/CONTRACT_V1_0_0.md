@@ -36,12 +36,14 @@ The ARACHNID autonomous rover architecture is strictly partitioned into two inde
 {
   "timestamp_ms": 1725200000123,
   "seq": 1042,
+  "us_fc_mm": 450.0,
   "us_fl_mm": 450.0,
   "us_fr_mm": 462.0,
   "us_l_mm": 1200.0,
   "us_r_mm": 1180.0,
   "tof_front_mm": 445.0,
   "sensor_status": {
+    "us_fc": "OK",
     "us_fl": "OK",
     "us_fr": "OK",
     "us_l": "OK",

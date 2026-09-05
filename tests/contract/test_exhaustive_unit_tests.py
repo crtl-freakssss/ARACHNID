@@ -54,7 +54,7 @@ from motor_bridge.watchdog import MotorWatchdog
 
 def test_sensor_valid_ultrasonic_packet():
     packet = RangePacketValidator.build_packet(
-        seq=10, us_fl_mm=450.0, us_fr_mm=460.0, us_l_mm=1200.0, us_r_mm=1180.0, tof_front_mm=440.0
+        seq=10, us_fc_mm=450.0, us_fl_mm=450.0, us_fr_mm=460.0, us_l_mm=1200.0, us_r_mm=1180.0, tof_front_mm=440.0
     )
     assert RangePacketValidator.validate(packet)
     assert packet["us_fl_mm"] == 450.0
@@ -70,8 +70,8 @@ def test_sensor_invalid_packet_missing_fields():
 
 def test_sensor_tof_boundary_readings():
     # Min boundary (20mm) and Max boundary (2000mm)
-    pkt_min = RangePacketValidator.build_packet(seq=1, us_fl_mm=20, us_fr_mm=20, us_l_mm=20, us_r_mm=20, tof_front_mm=10.0)
-    pkt_max = RangePacketValidator.build_packet(seq=2, us_fl_mm=3000, us_fr_mm=3000, us_l_mm=3000, us_r_mm=3000, tof_front_mm=2000.0)
+    pkt_min = RangePacketValidator.build_packet(seq=1, us_fc_mm=20, us_fl_mm=20, us_fr_mm=20, us_l_mm=20, us_r_mm=20, tof_front_mm=10.0)
+    pkt_max = RangePacketValidator.build_packet(seq=2, us_fc_mm=3000, us_fl_mm=3000, us_fr_mm=3000, us_l_mm=3000, us_r_mm=3000, tof_front_mm=2000.0)
     assert RangePacketValidator.validate(pkt_min)
     assert RangePacketValidator.validate(pkt_max)
     assert pkt_min["tof_front_mm"] == 10.0
