@@ -10,3 +10,7 @@ build/
 coverage/
 *.log
 .DS_Store
+
+# Firmware local Wi-Fi/device secrets
+secrets.h
+firmware/**/secrets.h

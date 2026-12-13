@@ -3,7 +3,7 @@
 ## CHECK 1 — BRAIN Wi-Fi SERVER
 **Result: PASS**
 - **Wi-Fi Network:** `ARACHNID`
-- **Password:** `arachnid123`
+- **Password:** Configured in untracked `firmware/sensor_esp32/secrets.h` (not stored in repository)
 - **IP Address:** `192.168.4.1`
 - **Port:** `80` (TCP via `WiFiServer server(80);`)
 - **Incoming Protocol:** Raw TCP socket expecting ASCII strings with newline (`FORWARD\n`, `BACKWARD\n`, etc.)
@@ -76,6 +76,6 @@
    cd software/frontend
    npm run dev
    ```
-3. **Connect to Brain:** Connect the host computer's Wi-Fi network to the SSID `ARACHNID` using password `arachnid123`.
+3. **Connect to Brain:** Connect the host computer's Wi-Fi network to the SSID `ARACHNID` using the provisioned `ARACHNID_WIFI_PASSWORD` from untracked `firmware/sensor_esp32/secrets.h`.
 4. **Run Manual Mode:** Open the React UI (e.g. `http://localhost:5173`), ensure the backend is connected to the ESP32 (connection status indicator), and use the on-screen joystick or keyboard controls.
 5. **Run Autonomous Mode:** Through the React UI, click the "Autonomous" mode toggle. The backend navigation algorithms will take over command streaming.
