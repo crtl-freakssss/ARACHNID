@@ -47,8 +47,31 @@ Adafruit_VL53L0X lox = Adafruit_VL53L0X();
 Servo tofServo;
 
 // ================= Wi-Fi Configuration =================
-const char *ssid = "ARACHNID";
-const char *password = "arachnid123";
+#if __has_include("secrets.h")
+#include "secrets.h"
+#elif defined(ARACHNID_ALLOW_EXAMPLE_SECRETS)
+#include "secrets.example.h"
+#else
+#error "Missing firmware/sensor_esp32/secrets.h. Copy secrets.example.h to secrets.h and set a unique >=16-char Wi-Fi password."
+#endif
+
+#if !defined(ARACHNID_WIFI_SSID) || !defined(ARACHNID_WIFI_PASSWORD)
+#error "secrets.h must define both ARACHNID_WIFI_SSID and ARACHNID_WIFI_PASSWORD."
+#endif
+
+static_assert(sizeof(ARACHNID_WIFI_SSID) - 1 >= 1, "ARACHNID_WIFI_SSID must not be empty");
+static_assert(sizeof(ARACHNID_WIFI_PASSWORD) - 1 >= 16, "ARACHNID_WIFI_PASSWORD must be at least 16 characters");
+
+#if !defined(ARACHNID_ALLOW_EXAMPLE_SECRETS)
+constexpr bool arachnid_has_prefix(const char *s, const char *prefix) {
+  return (*prefix == '\0') ? true : ((*s == *prefix) && arachnid_has_prefix(s + 1, prefix + 1));
+}
+static_assert(!arachnid_has_prefix(ARACHNID_WIFI_PASSWORD, "CHANGE_ME"),
+              "Replace the placeholder ARACHNID_WIFI_PASSWORD in secrets.h before compiling");
+#endif
+
+const char *ssid = ARACHNID_WIFI_SSID;
+const char *password = ARACHNID_WIFI_PASSWORD;
 IPAddress local_ip(192, 168, 4, 1);
 IPAddress gateway(192, 168, 4, 1);
 IPAddress subnet(255, 255, 255, 0);

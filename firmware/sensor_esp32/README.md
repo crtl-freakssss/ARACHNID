@@ -21,8 +21,9 @@ This firmware runs on the primary sensor acquisition ESP32 microcontroller, read
 * `Adafruit Sensor`
 
 ## Flashing Instructions
-1. Open `sensor_esp32.ino` in Arduino IDE or PlatformIO.
-2. Select Board: `ESP32 Dev Module`.
-3. Select Port (e.g., `COM6` on Windows, `/dev/ttyUSB0` on Linux).
-4. Set Upload Speed: `921600` and Flash Frequency: `80MHz`.
-5. Upload firmware to ESP32.
+1. Copy `firmware/sensor_esp32/secrets.example.h` to `firmware/sensor_esp32/secrets.h` (untracked) and set a unique >=16-character `ARACHNID_WIFI_PASSWORD`.
+2. Open `sensor_esp32.ino` in Arduino IDE or PlatformIO.
+3. Select Board: `ESP32 Dev Module`.
+4. Select Port (e.g., `COM6` on Windows, `/dev/ttyUSB0` on Linux).
+5. Set Upload Speed: `921600` and Flash Frequency: `80MHz`.
+6. Upload firmware to ESP32.

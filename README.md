@@ -54,7 +54,7 @@ The physical rover operates using **two ESP32 microcontroller boards**:
 ### Communication Protocols
 - **Wi-Fi SoftAP (Brain ESP32 #2)**:
   - **SSID**: `ARACHNID`
-  - **Password**: `arachnid123`
+  - **Password**: Configured in untracked `firmware/sensor_esp32/secrets.h` (see `secrets.example.h`; min 16 chars)
   - **IP**: `192.168.4.1`
   - **TCP Port**: `80`
 - **UART Link (Brain ESP32 #2 ↔ Rover ESP32 #1)**:
@@ -129,7 +129,7 @@ The primary runtime requires no ROS 2 installation, virtual machine, or Linux op
 1. Power on the ARACHNID rover chassis.
 2. Brain ESP32 #2 will broadcast a standalone Wi-Fi SoftAP:
    - **SSID**: `ARACHNID`
-   - **Password**: `arachnid123`
+   - **Password**: Configured in untracked `firmware/sensor_esp32/secrets.h` (see `secrets.example.h`; min 16 chars)
    - **Target Address**: `192.168.4.1:80`
 3. Connect your host machine's Wi-Fi to `ARACHNID`.
 
